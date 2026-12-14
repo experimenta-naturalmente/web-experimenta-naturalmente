@@ -24,9 +24,17 @@ import bussinessIcon from '@/assets/BussinessIcon.png';
 import locationIcon from '@/assets/LocationIcon.png';
 import descriptionIcon from '@/assets/DescriptionIcon.png';
 import lockIcon from '@/assets/LockIcon.png';
-import { Experience, ExperiencePayload, Attachment, Tag, OpeningHourItem } from '@/utils/service';
-import { collection, getDocs } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import {
+  Experience,
+  ExperiencePayload,
+  Attachment,
+  Tag,
+  OpeningHourItem,
+  TagOption,
+  getCategories,
+  getTags,
+} from '@/utils/service';
+import { ApiError } from '@/lib/api';
 
 interface ExperienceModalProps {
   open: boolean;
@@ -53,13 +61,7 @@ export const ExperienceModal = ({ open, onClose, onSave, experience }: Experienc
   const [openingHoursMap, setOpeningHoursMap] = useState<OpeningHoursMap | undefined>(undefined);
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | undefined>(undefined);
-  const [availableTags, setAvailableTags] = useState<
-    {
-      id: string;
-      name: string;
-      experienceCategories: { _key: { path: { segments: string[] } } }[];
-    }[]
-  >([]);
+  const [availableTags, setAvailableTags] = useState<TagOption[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [attachments, setAttachments] = useState<{ file: File; base64: string }[]>([]);
   const [loading, setLoading] = useState(false);
@@ -131,12 +133,7 @@ export const ExperienceModal = ({ open, onClose, onSave, experience }: Experienc
   useEffect(() => {
     async function loadCategories() {
       try {
-        const snap = await getDocs(collection(db, 'experienceCategories'));
-        const cats: { id: string; name: string }[] = [];
-        snap.docs.forEach((doc) => {
-          const data = doc.data();
-          cats.push({ id: doc.id, name: data.name ?? data.title ?? doc.id });
-        });
+        const cats = await getCategories();
         if (cats.length > 0) {
           setCategories(cats);
           if (!isEdit) setSelectedCategoryId(cats[0].id);
@@ -148,21 +145,7 @@ export const ExperienceModal = ({ open, onClose, onSave, experience }: Experienc
 
     async function loadTags() {
       try {
-        const tagsSnap = await getDocs(collection(db, 'tags'));
-        const tags: {
-          id: string;
-          name: string;
-          experienceCategories: { _key: { path: { segments: string[] } } }[];
-        }[] = [];
-        tagsSnap.docs.forEach((doc) => {
-          const data = doc.data();
-          tags.push({
-            id: doc.id,
-            name: data.name,
-            experienceCategories: data.experienceCategories ?? [],
-          });
-        });
-        setAvailableTags(tags);
+        setAvailableTags(await getTags());
       } catch (e) {
         console.warn('Failed to load tags', e);
       }
@@ -351,10 +334,11 @@ export const ExperienceModal = ({ open, onClose, onSave, experience }: Experienc
         experienceData.id = experience.id;
       }
 
+      // A API aceita até 5MB por requisição (imagens vão em base64 no JSON).
       const estimatedBytes = new TextEncoder().encode(JSON.stringify(experienceData)).length;
-      if (estimatedBytes > 950000) {
+      if (estimatedBytes > 4_500_000) {
         alert(
-          'O conteúdo da experiência está muito grande para o banco de dados. Reduza a quantidade/tamanho das imagens e tente novamente.',
+          'O conteúdo da experiência está muito grande. Reduza a quantidade/tamanho das imagens e tente novamente.',
         );
         return;
       }
@@ -363,11 +347,8 @@ export const ExperienceModal = ({ open, onClose, onSave, experience }: Experienc
       onClose();
     } catch (e) {
       console.error('Error saving experience:', e);
-      const message = e instanceof Error ? e.message : String(e);
-      if (message.includes('exceeds the maximum allowed size')) {
-        alert(
-          'O documento excedeu 1MB no banco de dados. Reduza a quantidade/tamanho das imagens para salvar.',
-        );
+      if (e instanceof ApiError && e.status < 500) {
+        alert(e.message);
       } else {
         alert('Erro ao salvar experiência');
       }
@@ -378,12 +359,7 @@ export const ExperienceModal = ({ open, onClose, onSave, experience }: Experienc
 
   const tagsAvailable = (categoryId: string | undefined) => {
     if (!categoryId) return availableTags;
-    return availableTags.filter((tag) =>
-      tag.experienceCategories
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .map((catRef: any) => catRef?._key?.path?.segments?.at?.(-1))
-        .includes(categoryId),
-    );
+    return availableTags.filter((tag) => tag.experienceCategories.includes(categoryId));
   };
 
   return (

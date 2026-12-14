@@ -26,13 +26,12 @@ import {
   deleteExperience,
   updateExperience,
   createExperienceOnly,
+  getCategories,
   Experience,
   ExperiencePayload,
 } from '@/utils/service';
 import { useAuth } from '@/lib/useAuth';
 import { useRouter } from 'next/navigation';
-import { collection, getDocs } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
 
 export const AdminPanel = () => {
   const theme = useTheme();
@@ -77,9 +76,12 @@ export const AdminPanel = () => {
   }, [user, authLoading, isAdmin, router]);
 
   useEffect(() => {
-    loadExperiences();
     loadCategories();
   }, []);
+
+  useEffect(() => {
+    if (user && isAdmin) loadExperiences();
+  }, [user, isAdmin]);
 
   useEffect(() => {
     const normalizedSearch = searchTerm.toLowerCase();
@@ -100,15 +102,7 @@ export const AdminPanel = () => {
 
   const loadCategories = async () => {
     try {
-      const snapshot = await getDocs(collection(db, 'experienceCategories'));
-      const loadedCategories = snapshot.docs.map((categoryDoc) => {
-        const data = categoryDoc.data();
-        return {
-          id: categoryDoc.id,
-          name: data.name ?? data.title ?? categoryDoc.id,
-        };
-      });
-      setCategories(loadedCategories);
+      setCategories(await getCategories());
     } catch (error) {
       console.error('Error loading categories:', error);
     }

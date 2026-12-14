@@ -13,7 +13,7 @@ export function useAuth() {
       setUser(user);
 
       if (user) {
-        // Buscar dados do usuário no Firestore para verificar isAdmin
+        // Buscar dados do usuário na API para verificar isAdmin
         const userData = await getUserData(user.uid);
         setIsAdmin(userData?.isAdmin || false);
       } else {

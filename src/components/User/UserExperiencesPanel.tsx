@@ -22,17 +22,16 @@ import { GradientRoundButton } from '@/components/UI/Buttons/RoundButton.style';
 import { ExperienceCard } from '@/components/Admin/ExperienceCard';
 import { ExperienceModal } from '@/components/Admin/ExperienceModal';
 import {
-  getExperiencesByOwnerId,
+  getMyExperiences,
   deleteExperience,
   updateExperience,
   createExperienceOnly,
+  getCategories,
   Experience,
   ExperiencePayload,
 } from '@/utils/service';
 import { useAuth } from '@/lib/useAuth';
 import { useRouter } from 'next/navigation';
-import { collection, getDocs } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
 
 export const UserExperiencesPanel = () => {
   const theme = useTheme();
@@ -96,15 +95,7 @@ export const UserExperiencesPanel = () => {
 
   const loadCategories = async () => {
     try {
-      const snapshot = await getDocs(collection(db, 'experienceCategories'));
-      const loadedCategories = snapshot.docs.map((categoryDoc) => {
-        const data = categoryDoc.data();
-        return {
-          id: categoryDoc.id,
-          name: data.name ?? data.title ?? categoryDoc.id,
-        };
-      });
-      setCategories(loadedCategories);
+      setCategories(await getCategories());
     } catch (error) {
       console.error('Error loading categories:', error);
     }
@@ -115,7 +106,7 @@ export const UserExperiencesPanel = () => {
 
     try {
       setLoading(true);
-      const data = await getExperiencesByOwnerId(user.uid);
+      const data = await getMyExperiences();
       setExperiences(data);
       setFilteredExperiences(data);
     } catch (error) {

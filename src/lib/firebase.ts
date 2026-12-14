@@ -1,6 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -12,7 +11,9 @@ const firebaseConfig = {
   measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID,
 };
 
-const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
+const isBrowser = typeof window !== 'undefined';
+const app = isBrowser ? (!getApps().length ? initializeApp(firebaseConfig) : getApp()) : null;
 
-export const auth = getAuth(app);
-export const db = getFirestore(app);
+// Avoid Firebase Auth initialization during server build/prerender.
+export const auth =
+  isBrowser && app ? getAuth(app) : (null as unknown as ReturnType<typeof getAuth>);

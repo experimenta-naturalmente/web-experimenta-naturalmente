@@ -7,78 +7,50 @@ import {
   CircularProgress,
   Alert,
   Snackbar,
-  Button,
-  TextField,
-  InputAdornment,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
+  Button,
+  TextField,
+  InputAdornment,
 } from '@mui/material';
-// import {
-//   DndContext,
-//   closestCenter
-// } from "@dnd-kit/core";
-// import {
-//   SortableContext,
-//   useSortable,
-//   verticalListSortingStrategy,
-//   arrayMove
-// } from "@dnd-kit/sortable";
-// import { CSS } from "@dnd-kit/utilities";
 import SearchIcon from '@mui/icons-material/Search';
 import backgroundImg from '@/assets/BackgroundRegister.png';
 import { TopBar } from '@/components/TopBar/TopBar';
 import { GradientRoundButton } from '@/components/UI/Buttons/RoundButton.style';
 import { useAuth } from '@/lib/useAuth';
 import { useRouter } from 'next/navigation';
-// import { collection, getDocs } from 'firebase/firestore';
-// import { db } from '@/lib/firebase';
 import { RoutesModal } from './RoutesModal';
-import { createRouteOnly, deleteRoute, getAllRoutes, Route, RoutePayload, updateRoute } from '@/utils/service';
+import {
+  createRouteOnly,
+  deleteRoute,
+  getAllRoutes,
+  Route,
+  RoutePayload,
+  updateRoute,
+} from '@/utils/service';
 import { RoutesCard } from './RoutesCard';
-
 
 export const Routes = () => {
   const theme = useTheme();
   const router = useRouter();
   const { user, loading: authLoading, isAdmin } = useAuth();
 
+  const [routes, setRoutes] = useState<Route[]>([]);
+  const [filteredRoutes, setFilteredRoutes] = useState<Route[]>([]);
   const [loading, setLoading] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [selectedRoute, setSelectedRoute] = useState<Route | null>(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [routeToDelete, setRouteToDelete] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+
   const [toastOpen, setToastOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [toastSeverity, setToastSeverity] = useState<'success' | 'error' | 'info' | 'warning'>(
     'success',
   );
-
-  const [modalOpen, setModalOpen] = useState(false);
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [filteredRoutes, setFilteredRoutes] = useState<Route[]>([]);
-  const [routeToDelete, setRouteToDelete] = useState<string | null>(null);
-  const [selectedRoute, setSelectedRoute] = useState<Route | null>(null);
-
-  const handleSave = async (routeData: Partial<RoutePayload> & { id?: string }) => {
-    try {
-      if (routeData.id) {
-        const { id, ...updateData } = routeData;
-        await updateRoute(id, updateData);
-        showToast('Rota atualizada com sucesso', 'success');
-      } else {
-        // Create new
-        if (!user?.uid) {
-          showToast('Erro: usuário não autenticado', 'error');
-          return;
-        }
-        await createRouteOnly(routeData as RoutePayload, user.uid);
-        showToast('Rota criada com sucesso', 'success');
-      }
-      await loadRoutes();
-      setModalOpen(false);
-    } catch (error) {
-      console.error('Error saving route:', error);
-      showToast('Erro ao salvar rota', 'error');
-    }
-  };
 
   const showToast = (
     message: string,
@@ -94,22 +66,34 @@ export const Routes = () => {
       if (!user) {
         router.push('/login');
       } else if (!isAdmin) {
-        // Usuário não é admin, redireciona para home
         router.push('/home');
       }
     }
-    setLoading(false);
   }, [user, authLoading, isAdmin, router]);
 
   useEffect(() => {
     loadRoutes();
-    //loadCategories();
   }, []);
+
+  useEffect(() => {
+    const normalizedSearch = searchTerm.toLowerCase();
+    const filtered = routes.filter((route) => {
+      const matchesSearch =
+        searchTerm.trim() === '' ||
+        route.name.toLowerCase().includes(normalizedSearch) ||
+        route.experienceList?.some((exp) => exp.name.toLowerCase().includes(normalizedSearch));
+
+      return matchesSearch;
+    });
+
+    setFilteredRoutes(filtered);
+  }, [searchTerm, routes]);
 
   const loadRoutes = async () => {
     try {
       setLoading(true);
       const data = await getAllRoutes();
+      setRoutes(data);
       setFilteredRoutes(data);
     } catch (error) {
       console.error('Error loading routes:', error);
@@ -147,6 +131,28 @@ export const Routes = () => {
     } finally {
       setDeleteDialogOpen(false);
       setRouteToDelete(null);
+    }
+  };
+
+  const handleSave = async (routeData: Partial<RoutePayload> & { id?: string }) => {
+    try {
+      if (routeData.id) {
+        const { id, ...updateData } = routeData;
+        await updateRoute(id, updateData);
+        showToast('Rota atualizada com sucesso', 'success');
+      } else {
+        if (!user?.uid) {
+          showToast('Erro: usuário não autenticado', 'error');
+          return;
+        }
+        await createRouteOnly(routeData as RoutePayload, user.uid);
+        showToast('Rota criada com sucesso', 'success');
+      }
+      await loadRoutes();
+      setModalOpen(false);
+    } catch (error) {
+      console.error('Error saving route:', error);
+      showToast('Erro ao salvar rota', 'error');
     }
   };
 
@@ -203,10 +209,10 @@ export const Routes = () => {
           gap={2}
         >
           <Typography variant="h3" color={theme.palette.neutrals.darkGrey} fontWeight={700}>
-            Rotas
+            Painel de Rotas
           </Typography>
         </Stack>
-        Listagem
+
         <Stack
           direction={{ xs: 'column', sm: 'row' }}
           justifyContent="space-evenly"
@@ -215,6 +221,8 @@ export const Routes = () => {
         >
           <TextField
             placeholder="Buscar rotas..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
@@ -233,6 +241,7 @@ export const Routes = () => {
               },
             }}
           />
+
           <GradientRoundButton
             onClick={handleCreate}
             sx={{ height: '2.75rem', px: 3, fontWeight: 500, fontSize: '0.95rem' }}
@@ -240,69 +249,77 @@ export const Routes = () => {
             Nova Rota
           </GradientRoundButton>
         </Stack>
+
+        {filteredRoutes.length === 0 && !loading && (
+          <Stack alignItems="center" py={8}>
+            <Typography variant="h6" color={theme.palette.neutrals.mediumGrey}>
+              {searchTerm ? 'Nenhuma rota encontrada' : 'Nenhuma rota cadastrada ainda'}
+            </Typography>
+          </Stack>
+        )}
+
         <Grid container spacing={3}>
-          {filteredRoutes.map((experience) => (
-            <Grid size={{ xs: 12, sm: 6, md: 4 }} key={experience.id}>
-              <RoutesCard route={experience} onEdit={handleEdit} onDelete={handleDelete} />
+          {filteredRoutes.map((route) => (
+            <Grid size={{ xs: 12, sm: 6, md: 4 }} key={route.id}>
+              <RoutesCard route={route} onEdit={handleEdit} onDelete={handleDelete} />
             </Grid>
           ))}
         </Grid>
-        <RoutesModal
-          open={modalOpen}
-          onClose={() => setModalOpen(false)}
-          onSave={handleSave}
-          route={selectedRoute}
-        />
-        <Dialog
-          open={deleteDialogOpen}
-          onClose={() => setDeleteDialogOpen(false)}
-          PaperProps={{
-            sx: { borderRadius: '1rem' },
-          }}
-        >
-          <DialogTitle>
-            <Typography variant="h5" fontWeight={600}>
-              Confirmar exclusão
-            </Typography>
-          </DialogTitle>
-          <DialogContent>
-            <Typography>Tem certeza que deseja deletar esta rota?</Typography>
-            <Typography variant="body2" color="error" sx={{ mt: 1 }}>
-              Esta ação não pode ser desfeita.
-            </Typography>
-          </DialogContent>
-          <DialogActions sx={{ p: 2 }}>
-            <Button
-              onClick={() => setDeleteDialogOpen(false)}
-              sx={{ color: theme.palette.neutrals.mediumGrey }}
-            >
-              Cancelar
-            </Button>
-            <Button
-              onClick={confirmDelete}
-              variant="contained"
-              color="error"
-              sx={{ borderRadius: '8px' }}
-            >
-              Deletar
-            </Button>
-          </DialogActions>
-        </Dialog>
-        <Snackbar
-          open={toastOpen}
-          autoHideDuration={4000}
-          onClose={() => setToastOpen(false)}
-          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        >
-          <Alert
-            onClose={() => setToastOpen(false)}
-            severity={toastSeverity}
-            sx={{ width: '100%' }}
-          >
-            {toastMessage}
-          </Alert>
-        </Snackbar>
       </Stack>
+
+      <RoutesModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        onSave={handleSave}
+        route={selectedRoute}
+      />
+
+      <Dialog
+        open={deleteDialogOpen}
+        onClose={() => setDeleteDialogOpen(false)}
+        PaperProps={{
+          sx: { borderRadius: '1rem' },
+        }}
+      >
+        <DialogTitle>
+          <Typography variant="h5" fontWeight={600}>
+            Confirmar exclusão
+          </Typography>
+        </DialogTitle>
+        <DialogContent>
+          <Typography>Tem certeza que deseja deletar esta rota?</Typography>
+          <Typography variant="body2" color="error" sx={{ mt: 1 }}>
+            Esta ação não pode ser desfeita.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button
+            onClick={() => setDeleteDialogOpen(false)}
+            sx={{ color: theme.palette.neutrals.mediumGrey }}
+          >
+            Cancelar
+          </Button>
+          <Button
+            onClick={confirmDelete}
+            variant="contained"
+            color="error"
+            sx={{ borderRadius: '8px' }}
+          >
+            Deletar
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Snackbar
+        open={toastOpen}
+        autoHideDuration={4000}
+        onClose={() => setToastOpen(false)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert onClose={() => setToastOpen(false)} severity={toastSeverity} sx={{ width: '100%' }}>
+          {toastMessage}
+        </Alert>
+      </Snackbar>
     </Stack>
   );
 };

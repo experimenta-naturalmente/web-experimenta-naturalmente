@@ -24,11 +24,18 @@ import { TopBar } from '../../TopBar/TopBar';
 import { GradientRoundButton } from '@/components/UI/Buttons/RoundButton.style';
 import Input from '@/components/Inputs/Input/Input';
 import OpeningHoursInput from '@/components/Inputs/OpeningHoursInput/OpeningHoursInput';
-import { createExperienceOnly, registerUser } from '@/utils/service';
+import {
+  createExperienceOnly,
+  getCategories,
+  getTags,
+  registerUser,
+  saveMyProfile,
+  TagOption,
+} from '@/utils/service';
 import type { OpeningHours as OpeningHoursMap } from '@/components/Inputs/OpeningHoursInput/OpeningHoursInput';
 import { useRouter } from 'next/navigation';
-import { addDoc, collection, getDocs, serverTimestamp } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { signInWithEmailAndPassword } from 'firebase/auth';
+import { auth } from '@/lib/firebase';
 import InputTags from '@/components/Inputs/InputTags/InputTags';
 import InputImages from '@/components/Inputs/InputImages/InputImages';
 import Image from 'next/image';
@@ -81,13 +88,7 @@ export const Register = () => {
 
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | undefined>(undefined);
-  const [availableTags, setAvailableTags] = useState<
-    {
-      id: string;
-      name: string;
-      experienceCategories: { _key: { path: { segments: string[] } } }[];
-    }[]
-  >([]);
+  const [availableTags, setAvailableTags] = useState<TagOption[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [attachments, setAttachments] = useState<{ file: File; base64: string }[]>([]);
 
@@ -159,27 +160,7 @@ export const Register = () => {
   useEffect(() => {
     async function loadTags() {
       try {
-        const tagsSnap = await getDocs(collection(db, 'tags'));
-        console.log(
-          'Loaded tags: ',
-          tagsSnap.docs.map((d) => d.data()),
-        );
-
-        const tags: {
-          id: string;
-          name: string;
-          experienceCategories: { _key: { path: { segments: string[] } } }[];
-        }[] = [];
-        tagsSnap.docs.forEach((doc) => {
-          const data = doc.data();
-          tags.push({
-            id: doc.id,
-            name: data.name,
-            experienceCategories: data.experienceCategories ?? [],
-          });
-        });
-        console.log('Processed tags: ', tags);
-        setAvailableTags(tags);
+        setAvailableTags(await getTags());
       } catch (e) {
         console.warn('Failed to load tags', e);
       }
@@ -230,13 +211,7 @@ export const Register = () => {
     let mounted = true;
     async function loadCategories() {
       try {
-        const snap = await getDocs(collection(db, 'experienceCategories'));
-        const cats: { id: string; name: string }[] = [];
-        snap.docs.forEach((doc) => {
-          const data = doc.data();
-          cats.push({ id: doc.id, name: data.name ?? data.title ?? doc.id });
-        });
-        console.log('Loaded categories: ', cats);
+        const cats = await getCategories();
         if (mounted && cats.length > 0) {
           setCategories(cats);
           setSelectedCategoryId(cats[0].id);
@@ -287,48 +262,42 @@ export const Register = () => {
       return;
     }
 
-    try {
-      const exitingUserSnap = await getDocs(collection(db, 'users'));
-      const userDocs = exitingUserSnap.docs as import('firebase/firestore').QueryDocumentSnapshot[];
-      const userDocFirestore = userDocs.find((doc) => {
-        const data = doc.data();
-        return data.email === email;
-      });
+    const profile = {
+      displayName: responsavel,
+      cpf: responsavelCpf,
+      email,
+      phone: responsavelPhone,
+    };
 
-      if (userDocFirestore) {
-        setCreatedUserId(userDocFirestore.id);
-        showToast('Usuário já existe, prosseguindo...', 'info');
+    try {
+      // Usuário voltou ao passo 1 já logado com este e-mail.
+      if (auth.currentUser?.email === email) {
+        await saveMyProfile(profile);
+        setCreatedUserId(auth.currentUser.uid);
         setStep(2);
         return;
       }
 
       try {
-        console.log('Creating user in Auth and Firestore...');
-        const userDoc = await registerUser({
-          displayName: responsavel,
-          cpf: responsavelCpf,
-          email,
-          phone: responsavelPhone,
-          createdAt: serverTimestamp(),
-          password,
-        });
-        if (userDoc.error === 'Firebase: Error (auth/email-already-in-use).') {
-          console.log('Email já existente no Auth, verificando Firestore... ', userDocFirestore);
-          if (!userDocFirestore) {
-            const newUserDoc = await addDoc(collection(db, 'users'), {
-              displayName: responsavel,
-              cpf: responsavelCpf,
-              email,
-              phone: responsavelPhone,
-              createdAt: serverTimestamp(),
-            });
-            console.log('Created user in Firestore with existing Auth email: ', newUserDoc.id);
-            setCreatedUserId(newUserDoc.id);
-            showToast('Usuário já existente no Auth, criado no banco.', 'success');
+        const userDoc = await registerUser({ ...profile, password });
+        if (userDoc.error?.includes('auth/email-already-in-use')) {
+          // Conta já existe: segue com ela se a senha informada estiver correta.
+          try {
+            const credential = await signInWithEmailAndPassword(auth, email, password);
+            await saveMyProfile(profile);
+            setCreatedUserId(credential.user.uid);
+            showToast('Usuário já existe, prosseguindo...', 'info');
             setStep(2);
+          } catch {
+            const msg =
+              'Este e-mail já está cadastrado. Informe a senha correta da conta ou faça login.';
+            setError(msg);
+            showToast(msg, 'error');
           }
+        } else if (userDoc.error) {
+          setError(userDoc.error);
+          showToast(userDoc.error, 'error');
         } else {
-          console.log('Created user: ', userDoc);
           setCreatedUserId(userDoc.userId);
           showToast('Usuário criado com sucesso', 'success');
           setStep(2);
@@ -422,8 +391,9 @@ export const Register = () => {
         ...(selectedCategoryId === restaurantCategoryId && restaurantType && { restaurantType }),
       };
 
+      // A API aceita até 5MB por requisição (imagens vão em base64 no JSON).
       const estimatedBytes = new TextEncoder().encode(JSON.stringify(finalExperience)).length;
-      if (estimatedBytes > 950000) {
+      if (estimatedBytes > 4_500_000) {
         const msg =
           'A experiência está grande demais para salvar. Reduza a quantidade/tamanho das imagens e tente novamente.';
         setError(msg);
@@ -445,14 +415,10 @@ export const Register = () => {
       showToast('Experiência criada com sucesso!', 'success');
       setTimeout(() => router.push('/'), 800);
     } catch (e) {
-      const errorMessage =
+      const msg =
         typeof e === 'object' && e !== null && 'message' in e
           ? ((e as { message?: string }).message ?? String(e))
           : String(e);
-
-      const msg = errorMessage.includes('exceeds the maximum allowed size')
-        ? 'O documento excedeu 1MB no Firestore. Reduza as imagens para continuar.'
-        : errorMessage;
 
       setError(msg);
       showToast(msg, 'error');
@@ -463,13 +429,7 @@ export const Register = () => {
 
   const tagsAvailable = (categoryId: string | undefined) => {
     if (!categoryId) return availableTags;
-    const tags = availableTags.filter((tag) =>
-      tag.experienceCategories
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .map((catRef: any) => catRef?._key?.path?.segments?.at?.(-1))
-        .includes(categoryId),
-    );
-    return tags;
+    return availableTags.filter((tag) => tag.experienceCategories.includes(categoryId));
   };
 
   return (

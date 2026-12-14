@@ -18,9 +18,7 @@ import PhoneIcon from '@mui/icons-material/Phone';
 import BusinessIcon from '@mui/icons-material/Business';
 import LocationOnIcon from '@mui/icons-material/LocationOn';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
-import { Experience } from '@/utils/service';
-import { db } from '@/lib/firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import { Experience, getCategories } from '@/utils/service';
 
 interface ExperienceCardProps {
   experience: Experience;
@@ -39,14 +37,8 @@ export const ExperienceCard = ({ experience, onEdit, onDelete }: ExperienceCardP
     async function fetchCategoryName() {
       if (!experience.categoryId) return;
       try {
-        const catDocRef = doc(db, 'experienceCategories', experience.categoryId);
-        const catDoc = await getDoc(catDocRef);
-        if (catDoc.exists()) {
-          const data = catDoc.data();
-          setCategoryName(data.name ?? data.title ?? experience.categoryId);
-        } else {
-          setCategoryName(experience.categoryId);
-        }
+        const category = (await getCategories()).find((c) => c.id === experience.categoryId);
+        setCategoryName(category?.name ?? experience.categoryId);
       } catch (error) {
         console.warn('Failed to fetch category name:', error);
         setCategoryName(experience.categoryId);

@@ -26,9 +26,13 @@ import Input from '@/components/Inputs/Input/Input';
 import OpeningHoursInput from '@/components/Inputs/OpeningHoursInput/OpeningHoursInput';
 import type { OpeningHours as OpeningHoursMap } from '@/components/Inputs/OpeningHoursInput/OpeningHoursInput';
 import bussinessIcon from '@/assets/BussinessIcon.png';
-import { ExperienceRoute, OpeningHourItem, Route, RoutePayload } from '@/utils/service';
-import { collection, getDocs } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import {
+  ExperienceRoute,
+  OpeningHourItem,
+  Route,
+  RoutePayload,
+  getAllExperiences,
+} from '@/utils/service';
 
 interface RoutesModalProps {
   open: boolean;
@@ -116,22 +120,15 @@ export const RoutesModal = ({ open, onClose, onSave, route }: RoutesModalProps) 
   useEffect(() => {
     async function loadExperiences() {
       try {
-        let order = 0;
-        const experiencesSnap = await getDocs(collection(db, 'experiences'));
-        const experiences: {
-          id: number;
-          name: string;
-          order: number;
-        }[] = [];
-        experiencesSnap.docs.forEach((doc) => {
-          const data = doc.data();
-          experiences.push({
-            id: order,
-            name: data.name,
-            order: order++,
-          });
-        });
-        setExperienceOptions(experiences);
+        const experiences = await getAllExperiences();
+        setExperienceOptions(
+          experiences.map((exp, index) => ({
+            id: index,
+            experienceId: exp.id,
+            name: exp.name,
+            order: index,
+          })),
+        );
       } catch (e) {
         console.warn('Failed to load experiences', e);
       }

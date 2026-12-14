@@ -1,17 +1,6 @@
-import { auth, db } from '@/lib/firebase';
+import { auth } from '@/lib/firebase';
+import { apiFetch } from '@/lib/api';
 import { createUserWithEmailAndPassword, deleteUser, User as FirebaseUser } from 'firebase/auth';
-import {
-  addDoc,
-  collection,
-  doc,
-  FieldValue,
-  serverTimestamp,
-  setDoc,
-  getDocs,
-  getDoc,
-  updateDoc,
-  deleteDoc,
-} from 'firebase/firestore';
 
 export type Attachment = { type: string; url: string };
 
@@ -34,7 +23,7 @@ export type ExperiencePayload = {
   cnpj?: string;
   categoryId?: string;
   ownerId?: string;
-  createdAt?: FieldValue;
+  createdAt?: string;
   phone?: string;
   address?: {
     street?: string;
@@ -49,6 +38,8 @@ export type ExperiencePayload = {
 
 export type ExperienceRoute = {
   id: number;
+  // ID da experiência; a API usa para ligar o item da rota à experiência (senão, usa o nome).
+  experienceId?: string;
   name: string;
   order: number;
 };
@@ -66,8 +57,6 @@ export type UserPayload = {
   displayName?: string;
   cpf?: string;
   phone?: string;
-  isAdmin?: boolean;
-  createdAt?: FieldValue;
 };
 
 export type UserData = {
@@ -76,7 +65,6 @@ export type UserData = {
   cpf?: string;
   phone?: string;
   isAdmin?: boolean;
-  createdAt?: Date | FieldValue;
 };
 
 export type RegisterAccountResult = {
@@ -89,6 +77,33 @@ export type RegisterExperienceResult = {
   error?: string;
 };
 
+export type Category = { id: string; name: string };
+
+// `experienceCategories` contém os IDs das categorias em que a tag aparece.
+export type TagOption = { id: string; name: string; experienceCategories: string[] };
+
+// Perfil do usuário logado (GET /me). O usuário é criado pela API no primeiro acesso.
+type MeResponse = {
+  uid: string;
+  name?: string;
+  email?: string;
+  cpf?: string;
+  phone?: string;
+  isAdmin: boolean;
+};
+
+export async function saveMyProfile(profile: Omit<UserData, 'isAdmin'>): Promise<void> {
+  await apiFetch('/me', {
+    method: 'PUT',
+    body: {
+      name: profile.displayName,
+      email: profile.email,
+      cpf: profile.cpf,
+      phone: profile.phone,
+    },
+  });
+}
+
 export async function registerUser(user: UserPayload): Promise<RegisterAccountResult> {
   if (!user?.email || !user?.password) {
     return { userId: '', error: 'Email e senha são obrigatórios' };
@@ -100,18 +115,11 @@ export async function registerUser(user: UserPayload): Promise<RegisterAccountRe
     const userCredential = await createUserWithEmailAndPassword(auth, user.email, user.password);
     createdUser = userCredential.user;
 
-    // 2) gravar documento do usuário no Firestore (coleção 'users')
+    // 2) gravar os dados do usuário na API
     try {
-      await setDoc(doc(collection(db, 'users'), createdUser.uid), {
-        displayName: user.displayName,
-        cpf: user.cpf,
-        email: user.email,
-        phone: user.phone,
-        isAdmin: user.isAdmin || false,
-        createdAt: serverTimestamp(),
-      });
-    } catch (uDocErr) {
-      console.warn('Failed to write user doc:', uDocErr);
+      await saveMyProfile(user);
+    } catch (profileErr) {
+      console.warn('Failed to save user profile:', profileErr);
     }
 
     return { userId: createdUser.uid };
@@ -131,85 +139,66 @@ export async function registerUser(user: UserPayload): Promise<RegisterAccountRe
   }
 }
 
+// A API grava a experiência no nome do usuário logado (admins podem informar outro dono).
 export async function createExperienceOnly(experience: ExperiencePayload, ownerId: string) {
-  const experiencesCol = collection(db, 'experiences');
-  const docRef = await addDoc(experiencesCol, {
-    ...experience,
-    ownerId: ownerId,
-    createdAt: serverTimestamp(),
+  const created = await apiFetch<Experience>('/manage/experiences', {
+    method: 'POST',
+    body: { ...experience, ownerId },
   });
-  return docRef.id;
+  return created.id;
 }
 
 export async function createRouteOnly(route: RoutePayload, ownerId: string) {
-  const routesCol = collection(db, 'routes');
-  const docRef = await addDoc(routesCol, {
-    ...route,
-    ownerId: ownerId,
-    createdAt: serverTimestamp(),
+  const created = await apiFetch<Route>('/manage/routes', {
+    method: 'POST',
+    body: { ...route, ownerId },
   });
-  return docRef.id;
+  return created.id;
 }
 
 // Experience type with ID for admin panel
 export type Experience = ExperiencePayload & {
   id: string;
-  createdAt?: Date | FieldValue;
 };
 
 // Experience type with ID for routes panel
 export type Route = RoutePayload & {
   id: string;
-  createdAt?: Date | FieldValue;
+  createdAt?: string;
 };
 
-// Get all experiences
-export async function getAllExperiences(): Promise<Experience[]> {
-  const experiencesCol = collection(db, 'experiences');
-  const snapshot = await getDocs(experiencesCol);
-  const experiences: Experience[] = [];
+let categoriesPromise: Promise<Category[]> | null = null;
 
-  snapshot.forEach((doc) => {
-    const data = doc.data();
-    experiences.push({
-      id: doc.id,
-      ...data,
-    } as Experience);
+export function getCategories(): Promise<Category[]> {
+  categoriesPromise ??= apiFetch<Category[]>('/manage/categories').catch((err) => {
+    categoriesPromise = null;
+    throw err;
   });
-
-  return experiences;
+  return categoriesPromise;
 }
 
-// Get all routes
+export async function getTags(): Promise<TagOption[]> {
+  return apiFetch<TagOption[]>('/manage/tags');
+}
+
+// Get all experiences (admin)
+export async function getAllExperiences(): Promise<Experience[]> {
+  return apiFetch<Experience[]>('/manage/experiences');
+}
+
+// Get all routes (admin)
 export async function getAllRoutes(): Promise<Route[]> {
-  const routesCol = collection(db, 'routes');
-  const snapshot = await getDocs(routesCol);
-  const routes: Route[] = [];
-
-  snapshot.forEach((doc) => {
-    const data = doc.data();
-    routes.push({
-      id: doc.id,
-      ...data,
-    } as Route);
-  });
-
-  return routes;
+  return apiFetch<Route[]>('/manage/routes');
 }
 
 // Get single experience by ID
 export async function getExperienceById(id: string): Promise<Experience | null> {
-  const docRef = doc(db, 'experiences', id);
-  const docSnap = await getDoc(docRef);
-
-  if (docSnap.exists()) {
-    return {
-      id: docSnap.id,
-      ...docSnap.data(),
-    } as Experience;
+  try {
+    return await apiFetch<Experience>(`/manage/experiences/${encodeURIComponent(id)}`);
+  } catch (err) {
+    if ((err as { status?: number }).status === 404) return null;
+    throw err;
   }
-
-  return null;
 }
 
 // Update experience
@@ -217,68 +206,47 @@ export async function updateExperience(
   id: string,
   experience: Partial<ExperiencePayload>,
 ): Promise<void> {
-  const docRef = doc(db, 'experiences', id);
-  await updateDoc(docRef, {
-    ...experience,
+  await apiFetch(`/manage/experiences/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: experience,
   });
 }
 
-// Update experience
-// eslint-disable-next-line prettier/prettier
-export async function updateRoute(
-  id: string,
-  route: Partial<ExperiencePayload>,
-): Promise<void> {
-  const docRef = doc(db, 'routes', id);
-  await updateDoc(docRef, {
-    ...route,
-  });
+// Update route
+export async function updateRoute(id: string, route: Partial<RoutePayload>): Promise<void> {
+  await apiFetch(`/manage/routes/${encodeURIComponent(id)}`, { method: 'PATCH', body: route });
 }
 
 // Delete experience
 export async function deleteExperience(id: string): Promise<void> {
-  const docRef = doc(db, 'experiences', id);
-  await deleteDoc(docRef);
+  await apiFetch(`/manage/experiences/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 // Delete route
 export async function deleteRoute(id: string): Promise<void> {
-  const docRef = doc(db, 'routes', id);
-  await deleteDoc(docRef);
+  await apiFetch(`/manage/routes/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-// Get user data from Firestore
+// Dados do usuário logado. A API só expõe o próprio perfil, então `uid` precisa
+// ser o do usuário autenticado.
 export async function getUserData(uid: string): Promise<UserData | null> {
   try {
-    const userDocRef = doc(db, 'users', uid);
-    const userDoc = await getDoc(userDocRef);
-
-    if (userDoc.exists()) {
-      return userDoc.data() as UserData;
-    }
-
-    return null;
+    if (auth?.currentUser?.uid !== uid) return null;
+    const me = await apiFetch<MeResponse>('/me');
+    return {
+      email: me.email ?? '',
+      displayName: me.name,
+      cpf: me.cpf,
+      phone: me.phone,
+      isAdmin: me.isAdmin,
+    };
   } catch (error) {
     console.error('Error fetching user data:', error);
     return null;
   }
 }
 
-// Get experiences by owner ID
-export async function getExperiencesByOwnerId(ownerId: string): Promise<Experience[]> {
-  const experiencesCol = collection(db, 'experiences');
-  const snapshot = await getDocs(experiencesCol);
-  const experiences: Experience[] = [];
-
-  snapshot.forEach((doc) => {
-    const data = doc.data();
-    if (data.ownerId === ownerId) {
-      experiences.push({
-        id: doc.id,
-        ...data,
-      } as Experience);
-    }
-  });
-
-  return experiences;
+// Experiências do usuário logado.
+export async function getMyExperiences(): Promise<Experience[]> {
+  return apiFetch<Experience[]>('/me/experiences');
 }
