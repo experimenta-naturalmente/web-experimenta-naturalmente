@@ -31,13 +31,14 @@ import {
   registerUser,
   saveMyProfile,
   TagOption,
+  uploadImageAttachments,
 } from '@/utils/service';
 import type { OpeningHours as OpeningHoursMap } from '@/components/Inputs/OpeningHoursInput/OpeningHoursInput';
 import { useRouter } from 'next/navigation';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 import InputTags from '@/components/Inputs/InputTags/InputTags';
-import InputImages from '@/components/Inputs/InputImages/InputImages';
+import InputImages, { ImageAttachment } from '@/components/Inputs/InputImages/InputImages';
 import Image from 'next/image';
 
 export const Register = () => {
@@ -90,7 +91,7 @@ export const Register = () => {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | undefined>(undefined);
   const [availableTags, setAvailableTags] = useState<TagOption[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [attachments, setAttachments] = useState<{ file: File; base64: string }[]>([]);
+  const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
 
   const [hotelType, setHotelType] = useState<string>('');
   const [restaurantType, setRestaurantType] = useState<string>('');
@@ -349,7 +350,14 @@ export const Register = () => {
     console.log('Submitting with user id: ', createdUserId);
 
     try {
-      const attachmentsPayload = attachments.map((a) => ({ type: 'image', url: a.base64 }));
+      if (!createdUserId) {
+        const msg = 'Usuário não encontrado. Volte ao passo 1.';
+        setError(msg);
+        showToast(msg, 'error');
+        return;
+      }
+
+      const attachmentsPayload = await uploadImageAttachments(attachments.map((a) => a.file));
 
       const openingHours = !isEventCategory && openingHoursMap
         ? (Object.entries(openingHoursMap).map(([k, v]) => ({
@@ -378,7 +386,7 @@ export const Register = () => {
         attachments: attachmentsPayload,
         openingHours,
         tags,
-        ownerId: createdUserId ?? undefined,
+        ownerId: createdUserId,
         ...(isEventCategory
           ? {
               details: eventDetails,
@@ -391,25 +399,7 @@ export const Register = () => {
         ...(selectedCategoryId === restaurantCategoryId && restaurantType && { restaurantType }),
       };
 
-      // A API aceita até 5MB por requisição (imagens vão em base64 no JSON).
-      const estimatedBytes = new TextEncoder().encode(JSON.stringify(finalExperience)).length;
-      if (estimatedBytes > 4_500_000) {
-        const msg =
-          'A experiência está grande demais para salvar. Reduza a quantidade/tamanho das imagens e tente novamente.';
-        setError(msg);
-        showToast(msg, 'error');
-        return;
-      }
-
       console.log('Final experience payload: ', finalExperience);
-      if (!createdUserId) {
-        const msg = 'Usuário não encontrado. Volte ao passo 1.';
-        setError(msg);
-        showToast(msg, 'error');
-        setLoading(false);
-        return;
-      }
-      console.log('Created user id: ', createdUserId);
       const expId = await createExperienceOnly(finalExperience, createdUserId);
       console.log('Created experience id: ', expId);
       showToast('Experiência criada com sucesso!', 'success');

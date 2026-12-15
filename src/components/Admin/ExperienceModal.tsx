@@ -15,7 +15,7 @@ import {
 import { GradientRoundButton } from '@/components/UI/Buttons/RoundButton.style';
 import Input from '@/components/Inputs/Input/Input';
 import InputTags from '@/components/Inputs/InputTags/InputTags';
-import InputImages from '@/components/Inputs/InputImages/InputImages';
+import InputImages, { ImageAttachment } from '@/components/Inputs/InputImages/InputImages';
 import OpeningHoursInput from '@/components/Inputs/OpeningHoursInput/OpeningHoursInput';
 import type { OpeningHours as OpeningHoursMap } from '@/components/Inputs/OpeningHoursInput/OpeningHoursInput';
 import mailIcon from '@/assets/MailIcon.png';
@@ -33,6 +33,7 @@ import {
   TagOption,
   getCategories,
   getTags,
+  uploadImageAttachments,
 } from '@/utils/service';
 import { ApiError } from '@/lib/api';
 
@@ -63,7 +64,7 @@ export const ExperienceModal = ({ open, onClose, onSave, experience }: Experienc
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | undefined>(undefined);
   const [availableTags, setAvailableTags] = useState<TagOption[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [attachments, setAttachments] = useState<{ file: File; base64: string }[]>([]);
+  const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
   const [loading, setLoading] = useState(false);
   const [showImageWarning, setShowImageWarning] = useState(false);
   const [existingImages, setExistingImages] = useState<Attachment[]>([]);
@@ -287,9 +288,10 @@ export const ExperienceModal = ({ open, onClose, onSave, experience }: Experienc
     setLoading(true);
     try {
       // Se houver novas imagens, usar elas; senão, manter as existentes
-      const attachmentsPayload = attachments.length > 0
-        ? attachments.map((a) => ({ type: 'image', url: a.base64 }))
-        : existingImages;
+      const attachmentsPayload =
+        attachments.length > 0
+          ? await uploadImageAttachments(attachments.map((a) => a.file))
+          : existingImages;
 
       // Usar horários originais se não foi modificado pelo usuário
       let openingHours;
@@ -332,15 +334,6 @@ export const ExperienceModal = ({ open, onClose, onSave, experience }: Experienc
 
       if (isEdit) {
         experienceData.id = experience.id;
-      }
-
-      // A API aceita até 5MB por requisição (imagens vão em base64 no JSON).
-      const estimatedBytes = new TextEncoder().encode(JSON.stringify(experienceData)).length;
-      if (estimatedBytes > 4_500_000) {
-        alert(
-          'O conteúdo da experiência está muito grande. Reduza a quantidade/tamanho das imagens e tente novamente.',
-        );
-        return;
       }
 
       await onSave(experienceData);

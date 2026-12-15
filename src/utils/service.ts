@@ -166,6 +166,11 @@ export async function uploadImage(file: File): Promise<string> {
   return url;
 }
 
+export async function uploadImageAttachments(files: File[]): Promise<Attachment[]> {
+  const urls = await Promise.all(files.map(uploadImage));
+  return urls.map((url) => ({ type: 'image', url }));
+}
+
 // Experience type with ID for admin panel
 export type Experience = ExperiencePayload & {
   id: string;

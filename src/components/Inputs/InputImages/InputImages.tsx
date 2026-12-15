@@ -10,23 +10,24 @@ import { useTheme } from '@mui/material/styles';
 import Snackbar from '@mui/material/Snackbar';
 import Alert from '@mui/material/Alert';
 
-type Attachment = {
+// `file` é a versão já comprimida, pronta para o upload; `preview` é uma URL local (blob:).
+export type ImageAttachment = {
   file: File;
-  base64: string;
+  preview: string;
 };
 
 export default function InputImages({
   onChange,
 }: {
-  onChange?: (attachments: { file: File; base64: string }[]) => void;
+  onChange?: (attachments: ImageAttachment[]) => void;
 }) {
   const MAX_IMAGES = 6;
   const MAX_FILE_BYTES = 5 * 1024 * 1024;
   const MAX_DIMENSION = 1600;
-  const TARGET_BASE64_SIZE = 180 * 1024;
+  const TARGET_IMAGE_SIZE = 300 * 1024;
 
   const theme = useTheme();
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const [toastOpen, setToastOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
@@ -43,11 +44,6 @@ export default function InputImages({
     setToastOpen(true);
   };
 
-  const base64SizeInBytes = (base64: string) => {
-    const data = base64.split(',')[1] ?? '';
-    return Math.ceil((data.length * 3) / 4);
-  };
-
   const loadImage = (src: string) =>
     new Promise<HTMLImageElement>((resolve, reject) => {
       const img = new window.Image();
@@ -56,15 +52,23 @@ export default function InputImages({
       img.src = src;
     });
 
-  const compressImageToBase64 = async (file: File) => {
-    const sourceDataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
+  const canvasToJpeg = (canvas: HTMLCanvasElement, quality: number) =>
+    new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error('Falha ao comprimir a imagem'))),
+        'image/jpeg',
+        quality,
+      );
     });
 
-    const image = await loadImage(sourceDataUrl);
+  const compressImage = async (file: File): Promise<File> => {
+    const sourceUrl = URL.createObjectURL(file);
+    let image: HTMLImageElement;
+    try {
+      image = await loadImage(sourceUrl);
+    } finally {
+      URL.revokeObjectURL(sourceUrl);
+    }
     const scale = Math.min(1, MAX_DIMENSION / Math.max(image.width, image.height));
     const targetWidth = Math.max(1, Math.round(image.width * scale));
     const targetHeight = Math.max(1, Math.round(image.height * scale));
@@ -81,14 +85,15 @@ export default function InputImages({
     ctx.drawImage(image, 0, 0, targetWidth, targetHeight);
 
     let quality = 0.85;
-    let output = canvas.toDataURL('image/jpeg', quality);
+    let output = await canvasToJpeg(canvas, quality);
 
-    while (base64SizeInBytes(output) > TARGET_BASE64_SIZE && quality > 0.45) {
+    while (output.size > TARGET_IMAGE_SIZE && quality > 0.45) {
       quality -= 0.1;
-      output = canvas.toDataURL('image/jpeg', quality);
+      output = await canvasToJpeg(canvas, quality);
     }
 
-    return output;
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'imagem';
+    return new File([output], `${baseName}.jpg`, { type: 'image/jpeg' });
   };
 
   const openFileDialog = () => {
@@ -113,8 +118,11 @@ export default function InputImages({
       }
 
       try {
-        const base64 = await compressImageToBase64(file);
-        nextAttachments = [...nextAttachments, { file, base64 }];
+        const compressed = await compressImage(file);
+        nextAttachments = [
+          ...nextAttachments,
+          { file: compressed, preview: URL.createObjectURL(compressed) },
+        ];
       } catch {
         showToast('Falha ao processar uma imagem. Tente outra.', 'error');
       }
@@ -128,6 +136,7 @@ export default function InputImages({
 
   const removeImage = (index: number) => {
     setAttachments((prev) => {
+      URL.revokeObjectURL(prev[index].preview);
       const next = prev.filter((_, i) => i !== index);
       onChange?.(next);
       return next;
@@ -192,7 +201,7 @@ export default function InputImages({
               }}
             >
               <Image
-                src={attachment.base64}
+                src={attachment.preview}
                 alt={`Preview ${index}`}
                 width={48}
                 height={48}
