@@ -23,6 +23,8 @@ export async function apiFetch<T>(
   { method = 'GET', body }: ApiOptions = {},
 ): Promise<T> {
   const headers: Record<string, string> = {};
+  // Num reload, o Firebase ainda está restaurando a sessão e currentUser vem null.
+  await auth?.authStateReady();
   const token = await auth?.currentUser?.getIdToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   const isForm = body instanceof FormData;

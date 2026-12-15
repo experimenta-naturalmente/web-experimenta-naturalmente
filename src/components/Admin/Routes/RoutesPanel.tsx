@@ -72,8 +72,10 @@ export const Routes = () => {
   }, [user, authLoading, isAdmin, router]);
 
   useEffect(() => {
-    loadRoutes();
-  }, []);
+    if (!authLoading && user && isAdmin) {
+      loadRoutes();
+    }
+  }, [authLoading, user, isAdmin]);
 
   useEffect(() => {
     const normalizedSearch = searchTerm.toLowerCase();
