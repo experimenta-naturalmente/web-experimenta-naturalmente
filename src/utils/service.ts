@@ -49,6 +49,8 @@ export type RoutePayload = {
   isLoop: boolean;
   openingHours?: OpeningHourItem[];
   experienceList?: ExperienceRoute[];
+  // URL pública da imagem de capa (gravada no Garage via POST /upload).
+  coverImage?: string;
 };
 
 export type UserPayload = {
@@ -154,6 +156,14 @@ export async function createRouteOnly(route: RoutePayload, ownerId: string) {
     body: { ...route, ownerId },
   });
   return created.id;
+}
+
+// Envia o arquivo para o storage da API e devolve a URL pública.
+export async function uploadImage(file: File): Promise<string> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  const { url } = await apiFetch<{ url: string }>('/upload', { method: 'POST', body: form });
+  return url;
 }
 
 // Experience type with ID for admin panel

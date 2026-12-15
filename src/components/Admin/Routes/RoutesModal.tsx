@@ -20,7 +20,7 @@ import {
   FormControlLabel,
   Radio,
 } from '@mui/material';
-import { ArrowUpward, ArrowDownward, Delete } from "@mui/icons-material";
+import { ArrowUpward, ArrowDownward, Delete, PhotoCamera } from "@mui/icons-material";
 import { GradientRoundButton } from '@/components/UI/Buttons/RoundButton.style';
 import Input from '@/components/Inputs/Input/Input';
 import OpeningHoursInput from '@/components/Inputs/OpeningHoursInput/OpeningHoursInput';
@@ -32,7 +32,10 @@ import {
   Route,
   RoutePayload,
   getAllExperiences,
+  uploadImage,
 } from '@/utils/service';
+
+const MAX_COVER_BYTES = 5 * 1024 * 1024;
 
 interface RoutesModalProps {
   open: boolean;
@@ -56,6 +59,41 @@ export const RoutesModal = ({ open, onClose, onSave, route }: RoutesModalProps) 
   const [experienceOptions, setExperienceOptions] = useState<ExperienceRoute[]>([]);
   // Selected and order list
   const [experienceList, setExperienceList] = useState<ExperienceRoute[] | undefined>(undefined);
+  // Capa já salva (URL) e arquivo novo escolhido, enviado só ao salvar.
+  const [coverImageUrl, setCoverImageUrl] = useState('');
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverPreview, setCoverPreview] = useState('');
+  const coverInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!coverFile) {
+      setCoverPreview('');
+      return;
+    }
+    const objectUrl = URL.createObjectURL(coverFile);
+    setCoverPreview(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [coverFile]);
+
+  const handleCoverChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      alert('Selecione um arquivo de imagem.');
+      return;
+    }
+    if (file.size > MAX_COVER_BYTES) {
+      alert('Imagem muito grande. O limite é 5MB.');
+      return;
+    }
+    setCoverFile(file);
+  };
+
+  const removeCover = () => {
+    setCoverFile(null);
+    setCoverImageUrl('');
+  };
 
   const DAY_KEY_TO_NAME: Record<string, string> = {
     mon: 'monday',
@@ -145,6 +183,9 @@ export const RoutesModal = ({ open, onClose, onSave, route }: RoutesModalProps) 
 
       setReturnToOrigin(route.isLoop);
 
+      setCoverImageUrl(route.coverImage ?? '');
+      setCoverFile(null);
+
       // Salvar horários de funcionamento originais
       setOriginalOpeningHours(route.openingHours);
 
@@ -212,6 +253,8 @@ export const RoutesModal = ({ open, onClose, onSave, route }: RoutesModalProps) 
       setRouteName('');
       setExperienceList([]);
       setReturnToOrigin(false);
+      setCoverImageUrl('');
+      setCoverFile(null);
       setOpeningHoursMap(undefined);
       setOriginalOpeningHours(undefined);
       setOpeningHoursModified(false);
@@ -221,6 +264,10 @@ export const RoutesModal = ({ open, onClose, onSave, route }: RoutesModalProps) 
   const handleSubmit = async () => {
     if (!routeName || !openingHoursMap) {
       alert('Preencha os campos obrigatórios: Experiencias, Nome, e Horário');
+      return;
+    }
+    if (!coverFile && !coverImageUrl) {
+      alert('Selecione a imagem de capa da rota.');
       return;
     }
 
@@ -247,9 +294,23 @@ export const RoutesModal = ({ open, onClose, onSave, route }: RoutesModalProps) 
         openingHours = undefined;
       }
 
+      let coverImage = coverImageUrl;
+      if (coverFile) {
+        try {
+          coverImage = await uploadImage(coverFile);
+        } catch (e) {
+          console.error('Error uploading cover image:', e);
+          alert('Erro ao enviar a imagem de capa. Tente novamente.');
+          return;
+        }
+        setCoverImageUrl(coverImage);
+        setCoverFile(null);
+      }
+
       const routeData: Partial<RoutePayload> & { id?: string } = {
         name: routeName,
         isLoop: returnToOrigin,
+        coverImage,
         ...(openingHours ? { openingHours } : {}),
         ...(experienceList ? { experienceList } : {}),
       };
@@ -453,6 +514,52 @@ export const RoutesModal = ({ open, onClose, onSave, route }: RoutesModalProps) 
             value={routeName}
             onChange={(val) => setRouteName(val)}
           />
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1.5,
+              p: 1.5,
+              minHeight: 56,
+              backgroundColor: '#FFF9F1',
+              border: '1px solid #3A502C',
+              borderRadius: '8px',
+            }}
+          >
+            <input
+              accept="image/*"
+              type="file"
+              style={{ display: 'none' }}
+              ref={coverInputRef}
+              onChange={handleCoverChange}
+            />
+            {coverPreview || coverImageUrl ? (
+              <>
+                <Box
+                  component="img"
+                  src={coverPreview || coverImageUrl}
+                  alt="Imagem de capa da rota"
+                  sx={{ width: 96, height: 64, objectFit: 'cover', borderRadius: 1 }}
+                />
+                <Button size="small" onClick={() => coverInputRef.current?.click()}>
+                  Trocar imagem
+                </Button>
+                <IconButton size="small" onClick={removeCover} aria-label="Remover imagem de capa">
+                  <Delete />
+                </IconButton>
+              </>
+            ) : (
+              <Box
+                sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%', cursor: 'pointer' }}
+                onClick={() => coverInputRef.current?.click()}
+              >
+                <PhotoCamera sx={{ color: 'rgb(165 163 157)' }} />
+                <Typography sx={{ fontSize: '1rem', color: 'rgb(165 163 157)' }}>
+                  Imagem de capa da rota *
+                </Typography>
+              </Box>
+            )}
+          </Box>
           <OpeningHoursInput
             value={openingHoursMap}
             onChange={(val) => {

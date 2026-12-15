@@ -3,6 +3,7 @@ import {
   Card,
   CardContent,
   CardActions,
+  CardMedia,
   Typography,
   IconButton,
   Stack,
@@ -68,6 +69,15 @@ export const RoutesCard = ({ route: route, onEdit, onDelete }: RouteCardProps) =
         flexDirection: 'column',
       }}
     >
+      {route.coverImage && (
+        <CardMedia
+          component="img"
+          height="160"
+          image={route.coverImage}
+          alt={route.name}
+          sx={{ objectFit: 'cover' }}
+        />
+      )}
       <CardContent sx={{ flexGrow: 1, pb: 1 }}>
         <Stack spacing={1.5}>
           {/* Nome - Categoria */}
